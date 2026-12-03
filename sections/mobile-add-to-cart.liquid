@@ -1,0 +1,114 @@
+{% comment %} Mobile purchase bar for the main product form in Shopify Dawn. {% endcomment %}
+{% if product != blank %}
+  <portfolio-dawn-buy-bar hidden>
+    <span class="portfolio-dawn-buy-bar__title">{{ product.title | escape }}</span>
+    <button type="button" class="button button--primary">
+      {{ section.settings.button_text | default: 'Add to cart' | escape }}
+    </button>
+  </portfolio-dawn-buy-bar>
+{% endif %}
+
+{% stylesheet %}
+  /* Fixed mobile purchase bar, visible only when the main purchase button is above the viewport. */
+  portfolio-dawn-buy-bar { display: none; }
+  @media (max-width: 749px) {
+    portfolio-dawn-buy-bar:not([hidden]) {
+      position: fixed;
+      z-index: 4;
+      inset: auto 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2rem;
+      padding: 1rem 1.5rem max(1rem, env(safe-area-inset-bottom));
+      background: rgb(var(--color-background));
+      color: rgb(var(--color-foreground));
+      border-top: 1px solid rgba(var(--color-foreground), .18);
+    }
+    .portfolio-dawn-buy-bar__title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    portfolio-dawn-buy-bar .button { flex-shrink: 0; }
+    body:has(portfolio-dawn-buy-bar:not([hidden])) { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  }
+{% endstylesheet %}
+
+{% javascript %}
+  // Delegate to Dawn's submit button to keep the chosen variant, quantity, and cart flow.
+  if (!customElements.get('portfolio-dawn-buy-bar')) {
+    customElements.define('portfolio-dawn-buy-bar', class extends HTMLElement {
+      connectedCallback() {
+        this.button = this.querySelector('button');
+        this.product = document.querySelector('product-info[id^="MainProduct-"]');
+        if (!this.product || !this.button) return;
+
+        this.mobile = window.matchMedia('(max-width: 749px)');
+        this.events = new AbortController();
+        this.target = null;
+        this.aboveViewport = false;
+        this.intersection = new IntersectionObserver(([entry]) => {
+          if (entry.target !== this.target) return;
+          this.aboveViewport = entry.boundingClientRect.bottom <= 0;
+          this.update();
+        });
+        this.mutations = new MutationObserver(() => this.bindTarget());
+        this.mutations.observe(this.product, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['disabled', 'aria-disabled', 'aria-busy']
+        });
+        this.mobile.addEventListener('change', () => this.update(), { signal: this.events.signal });
+        this.button.addEventListener('click', () => {
+          if (!this.isReady()) return;
+          this.target.click();
+        }, { signal: this.events.signal });
+        this.bindTarget();
+      }
+
+      disconnectedCallback() {
+        this.events?.abort();
+        this.intersection?.disconnect();
+        this.mutations?.disconnect();
+      }
+
+      bindTarget() {
+        const current = this.product.querySelector('product-form button[name="add"][type="submit"]');
+        if (current !== this.target) {
+          if (this.target) this.intersection.unobserve(this.target);
+          this.target = current;
+          this.aboveViewport = current ? current.getBoundingClientRect().bottom <= 0 : false;
+          if (current) this.intersection.observe(current);
+        }
+        this.update();
+      }
+
+      isReady() {
+        return this.target && !this.target.disabled &&
+          this.target.getAttribute('aria-disabled') !== 'true' &&
+          this.target.getAttribute('aria-busy') !== 'true';
+      }
+
+      update() {
+        this.hidden = !this.mobile.matches || !this.aboveViewport || !this.target;
+        this.button.disabled = !this.isReady();
+      }
+    });
+  }
+{% endjavascript %}
+
+{% schema %}
+{
+  "name": "Mobile add to cart",
+  "limit": 1,
+  "enabled_on": { "templates": ["product"] },
+  "settings": [
+    { "type": "text", "id": "button_text", "label": "Button label", "default": "Add to cart" }
+  ],
+  "presets": [{ "name": "Mobile add to cart" }]
+}
+{% endschema %}
