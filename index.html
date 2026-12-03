@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile Add to Cart | Interaction Demo</title>
+<style>
+/* Local styling for the simulated storefront. */
+:root { --color-background: 250,248,242; --color-foreground: 34,48,39; font: 1rem/1.55 system-ui,sans-serif; }
+body { margin: 0; background: rgb(var(--color-background)); color: rgb(var(--color-foreground)); }
+main { width: min(100% - 2.5rem, 42rem); margin: 2.5rem auto 5rem; }
+product-info, product-form { display: block; }
+h1 { font: 500 clamp(2.6rem, 8vw, 4.4rem)/1.08 Georgia,serif; margin: 1.2rem 0; }
+form { display: grid; gap: .65rem; margin: 1.6rem 0; }
+select, input, button { font: inherit; }
+select, input { padding: .6rem; border: 1px solid #617469; border-radius: .35rem; color: inherit; background: #fff; }
+.button { padding: .7rem 1rem; border: 0; border-radius: .35rem; background: #254b39; color: white; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid #ab6536; outline-offset: 3px; }
+.notice { padding: 1rem; background: #e3ebdd; border-radius: .5rem; }
+.testing-area { min-height: 110vh; padding-top: 2rem; border-top: 1px solid #becbbf; }
+#cart-message { position: fixed; bottom: 6rem; right: 1rem; max-width: 20rem; padding: .75rem; border-radius: .4rem; background: #172d23; color: #fff; z-index: 5; }
+#cart-message:empty { visibility: hidden; }
+</style>
+</head>
+<body>
+<main>
+  <p class="notice">This preview simulates Dawn’s product form. Use a viewport at or below 749 px to try the sticky button.</p>
+  <product-info id="MainProduct-demo">
+    <h1>Field Tote</h1>
+    <p>A sample product with two available variants and one sold-out option.</p>
+    <product-form>
+      <form id="demo-product-form">
+        <label for="variant">Color</label>
+        <select id="variant" name="variant">
+          <option value="Moss">Moss</option><option value="Sand">Sand</option><option value="Ink" data-sold-out>Ink (sold out)</option>
+        </select>
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" type="number" min="1" value="1" required>
+        <button name="add" type="submit" class="button">Add to cart</button>
+      </form>
+    </product-form>
+  </product-info>
+  <section class="testing-area">
+    <h2>Try the mobile bar</h2>
+    <p>Choose a color and quantity above. Scroll past the original button, then tap the fixed button to see which selection reaches the existing form.</p>
+  </section>
+</main>
+<portfolio-dawn-buy-bar hidden><span class="portfolio-dawn-buy-bar__title">Field Tote</span><button type="button" class="button">Add to cart</button></portfolio-dawn-buy-bar>
+<div id="cart-message" role="status"></div>
+<style>
+  /* Fixed mobile purchase bar, visible only when the main purchase button is above the viewport. */
+  portfolio-dawn-buy-bar { display: none; }
+  @media (max-width: 749px) {
+    portfolio-dawn-buy-bar:not([hidden]) {
+      position: fixed;
+      z-index: 4;
+      inset: auto 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1.2rem;
+      padding: 1rem 1.5rem max(1rem, env(safe-area-inset-bottom));
+      background: rgb(var(--color-background));
+      color: rgb(var(--color-foreground));
+      border-top: 1px solid rgba(var(--color-foreground), .18);
+    }
+    .portfolio-dawn-buy-bar__title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    portfolio-dawn-buy-bar .button { flex-shrink: 0; }
+    body:has(portfolio-dawn-buy-bar:not([hidden])) { padding-bottom: calc(7rem + env(safe-area-inset-bottom)); }
+  }
+</style>
+<script>
+  // Delegate to Dawn's submit button to keep the chosen variant, quantity, and cart flow.
+  if (!customElements.get('portfolio-dawn-buy-bar')) {
+    customElements.define('portfolio-dawn-buy-bar', class extends HTMLElement {
+      connectedCallback() {
+        this.button = this.querySelector('button');
+        this.product = document.querySelector('product-info[id^="MainProduct-"]');
+        if (!this.product || !this.button) return;
+
+        this.mobile = window.matchMedia('(max-width: 749px)');
+        this.events = new AbortController();
+        this.target = null;
+        this.aboveViewport = false;
+        this.intersection = new IntersectionObserver(([entry]) => {
+          if (entry.target !== this.target) return;
+          this.aboveViewport = entry.boundingClientRect.bottom <= 0;
+          this.update();
+        });
+        this.mutations = new MutationObserver(() => this.bindTarget());
+        this.mutations.observe(this.product, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['disabled', 'aria-disabled', 'aria-busy']
+        });
+        this.mobile.addEventListener('change', () => this.update(), { signal: this.events.signal });
+        this.button.addEventListener('click', () => {
+          if (!this.isReady()) return;
+          this.target.click();
+        }, { signal: this.events.signal });
+        this.bindTarget();
+      }
+
+      disconnectedCallback() {
+        this.events?.abort();
+        this.intersection?.disconnect();
+        this.mutations?.disconnect();
+      }
+
+      bindTarget() {
+        const current = this.product.querySelector('product-form button[name="add"][type="submit"]');
+        if (current !== this.target) {
+          if (this.target) this.intersection.unobserve(this.target);
+          this.target = current;
+          this.aboveViewport = current ? current.getBoundingClientRect().bottom <= 0 : false;
+          if (current) this.intersection.observe(current);
+        }
+        this.update();
+      }
+
+      isReady() {
+        return this.target && !this.target.disabled &&
+          this.target.getAttribute('aria-disabled') !== 'true' &&
+          this.target.getAttribute('aria-busy') !== 'true';
+      }
+
+      update() {
+        this.hidden = !this.mobile.matches || !this.aboveViewport || !this.target;
+        this.button.disabled = !this.isReady();
+      }
+    });
+  }
+</script>
+<script>
+// Simulate Dawn's availability and cart feedback for the preview.
+const form = document.querySelector('#demo-product-form');
+const variant = document.querySelector('#variant');
+const submit = form.querySelector('button');
+const message = document.querySelector('#cart-message');
+variant.addEventListener('change', () => {
+  submit.disabled = variant.selectedOptions[0].hasAttribute('data-sold-out');
+  submit.textContent = submit.disabled ? 'Sold out' : 'Add to cart';
+  message.textContent = '';
+});
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const values = new FormData(form);
+  message.textContent = 'Demo cart received ' + values.get('quantity') + ' × Field Tote (' + values.get('variant') + ').';
+});
+</script>
+</body>
+</html>
